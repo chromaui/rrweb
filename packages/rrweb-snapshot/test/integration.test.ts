@@ -386,6 +386,34 @@ iframe.contentDocument.querySelector('center').clientHeight
     assert(snapshot.includes('-webkit-background-clip: text;'));
   });
 
+  it('keeps a var() shorthand that a later longhand overrides', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    const cssTexts = (await page.evaluate(`${code}
+      document.head.innerHTML = [
+        '<style>.a { --c: blue; background: var(--c); background-size: 200%; }</style>',
+        '<style>.icon { mask: var(--icon) no-repeat; mask-size: 100% 100%; }</style>',
+        '<style>.b { --c: blue; background: var(--c); background-size: 200%; }</style>',
+      ].join('');
+      document.styleSheets[2].insertRule('.added { color: rgb(0, 128, 0); }');
+      const styles = [];
+      (function walk(node) {
+        if (node.tagName === 'style') styles.push(node.attributes._cssText);
+        (node.childNodes || []).forEach(walk);
+      })(rrwebSnapshot.snapshot(document));
+      styles;
+    `)) as string[];
+
+    // unchanged sheets come from the source text
+    expect(cssTexts[0]).toContain('background: var(--c);');
+    expect(cssTexts[0]).toContain('background-size: 200%;');
+    expect(cssTexts[0]).not.toMatch(/:\s*;/);
+    expect(cssTexts[1]).toContain('mask: var(--icon) no-repeat;');
+    expect(cssTexts[1]).not.toMatch(/:\s*;/);
+
+    // a sheet changed via insertRule still comes from .cssText
+    expect(cssTexts[2]).toContain('.added { color: rgb(0, 128, 0); }');
+  });
+
   it('images with inline onload should work', async () => {
     const page: puppeteer.Page = await browser.newPage();
 

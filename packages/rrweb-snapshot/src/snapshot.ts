@@ -605,9 +605,27 @@ function serializeElementNode(
     }
   }
   if (tagName === 'style' && (n as HTMLStyleElement).sheet) {
-    let cssText = stringifyStylesheet(
-      (n as HTMLStyleElement).sheet as CSSStyleSheet,
-    );
+    const sheet = (n as HTMLStyleElement).sheet as CSSStyleSheet;
+    let cssText = stringifyStylesheet(sheet);
+    if (cssText?.includes(': ;') && n.textContent) {
+      // A var() shorthand followed by one of its own longhands, e.g.
+      // `background: var(--c); background-size: 200%`, is serialized by
+      // .cssText as empty longhands (`background-image: ; ...`), losing the
+      // value. The source text still has it, so use that as long as nothing
+      // (e.g. insertRule) has changed the sheet since it was parsed.
+      // See rrweb-io/rrweb#1322, #1667, #2052
+      try {
+        const parsed = new CSSStyleSheet();
+        parsed.replaceSync(n.textContent);
+        const rules = (s: CSSStyleSheet) =>
+          Array.from(s.cssRules, (r) => r.cssText).join('');
+        if (rules(parsed) === rules(sheet)) {
+          cssText = absolutifyURLs(n.textContent, getHref(doc));
+        }
+      } catch {
+        // constructable stylesheets not supported
+      }
+    }
     if (cssText) {
       if (n.childNodes.length > 1) {
         cssText = markCssSplits(cssText, n as HTMLStyleElement);
